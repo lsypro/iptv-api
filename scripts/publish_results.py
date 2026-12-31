@@ -38,6 +38,15 @@ PAGE_LOG_ASSETS = {"result.log", "unmatch.log"}
 
 PAGE_ASSET_GROUPS = (
     {
+        "id": "tvbox-config",
+        "eyebrow": "TVBox",
+        "title": "TVBox 配置接口 / TVBox config",
+        "description": "可直接填入 TVBox / 影视仓 / OK影视主配置地址，自动加载下方全部直播源与 EPG。 / Paste directly into TVBox main config URL to load all generated live lists and EPG.",
+        "assets": (
+            ("tvbox.json", "JSON", "TVBox 主配置接口", "TVBox config JSON"),
+        ),
+    },
+    {
         "id": "all-results",
         "eyebrow": "结果 / Results",
         "title": "完整结果 / All networks",
@@ -93,6 +102,7 @@ REPOSITORY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 RELEASE_TAG_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 DEFAULT_PAGE_FAVICON = Path(__file__).resolve().parent.parent / "static/images/favicon.svg"
 PREVIEWABLE_PAGE_ASSETS = {
+    "tvbox.json",
     "result.m3u",
     "result.txt",
     "ipv4.m3u",
@@ -765,6 +775,56 @@ def prepare_pages_site(
     }
 
 
+def write_tvbox_config(assets_directory, pages_base_url):
+    assets_directory = Path(assets_directory).resolve(strict=True)
+    base = _normalize_http_url(pages_base_url, "Pages base URL")
+    available = {item.name for item in assets_directory.iterdir() if item.is_file()}
+    epg_url = (
+        f"{base}/epg.gz"
+        if "epg.gz" in available
+        else f"{base}/epg.xml"
+        if "epg.xml" in available
+        else ""
+    )
+    logo_url = "https://www.xn--rgv465a.top/tvlogo/{name}.png"
+    live_specs = [
+        ("IPTV综合(TXT)", "result.txt", True),
+        ("IPTV综合(M3U)", "result.m3u", False),
+        ("IPTV-IPv4(TXT)", "ipv4.txt", True),
+        ("IPTV-IPv4(M3U)", "ipv4.m3u", False),
+        ("IPTV-IPv6(TXT)", "ipv6.txt", True),
+        ("IPTV-IPv6(M3U)", "ipv6.m3u", False),
+    ]
+    lives = []
+    for name, filename, include_logo in live_specs:
+        if filename not in available:
+            continue
+        entry = {
+            "name": name,
+            "type": 0,
+            "url": f"{base}/{filename}",
+            "playerType": 1,
+            "ua": "okhttp/3.15",
+        }
+        if epg_url:
+            entry["epg"] = epg_url
+        if include_logo:
+            entry["logo"] = logo_url
+        lives.append(entry)
+    payload = {
+        "spider": "",
+        "wallpaper": "",
+        "sites": [],
+        "lives": lives,
+    }
+    target = assets_directory / "tvbox.json"
+    target.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return target
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Prepare public IPTV result files for GitHub Pages and a per-run release."
@@ -785,6 +845,10 @@ def main():
     if bool(args.pages_destination) != bool(args.pages_base_url):
         parser.error("--pages-destination and --pages-base-url must be used together")
     if args.pages_destination:
+        write_tvbox_config(
+            assets_directory=args.destination,
+            pages_base_url=args.pages_base_url,
+        )
         prepare_pages_site(
             assets_directory=args.destination,
             destination=args.pages_destination,
